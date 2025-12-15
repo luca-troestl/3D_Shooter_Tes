@@ -6,4 +6,4 @@ export * from './weapons';
 export * from './combat';
 export * from './movement';
 export * from './effects';
-
+export * from './story';

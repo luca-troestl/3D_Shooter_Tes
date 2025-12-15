@@ -8,7 +8,7 @@ export class ParticlePool {
   
   // Shared geometry and material
   private geometry: THREE.BufferGeometry;
-  private material: THREE.PointsMaterial;
+  private material: THREE.MeshBasicMaterial;
 
   constructor(scene: THREE.Scene, initialSize: number = 100, maxSize: number = 500) {
     this.scene = scene;

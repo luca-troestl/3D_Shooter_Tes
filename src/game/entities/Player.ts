@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { InputState, WeaponType } from '../../types';
 import { Weapon } from '../weapons/Weapon';
+import { WeaponAnimations } from '../weapons/WeaponAnimations';
 import { AdvancedMovement, MovementState } from '../movement/AdvancedMovement';
 import { MeleeCombat, SwordAttackResult } from '../combat/MeleeCombat';
 import { clamp } from '../../utils';
@@ -18,7 +19,8 @@ export interface PlayerUpdateResult {
 export class Player {
   // Three.js
   private camera: THREE.PerspectiveCamera;
-  private weaponGroup: THREE.Group;
+  private weaponGroup: THREE.Group; // Legacy, kept for compatibility
+  private weaponAnimations: WeaponAnimations;
   private scene: THREE.Scene;
   
   // Cannon.js physics
@@ -90,8 +92,11 @@ export class Player {
     this.weapons.set('rifle', new Weapon('rifle'));
     this.weapons.set('shotgun', new Weapon('shotgun'));
     
-    // Create cartoon weapon mesh
-    this.weaponGroup = this.createCartoonWeapon();
+    // Create weapon animations system
+    this.weaponAnimations = new WeaponAnimations(scene);
+    
+    // Legacy weapon group (for compatibility)
+    this.weaponGroup = new THREE.Group();
     scene.add(this.weaponGroup);
     
     // Initialize movement system
@@ -258,13 +263,25 @@ export class Player {
       this.meleeCombat.startAttack(currentTime);
     }
     
-    // Update melee combat
+    // Update melee combat - sword always visible
     meleeResult = this.meleeCombat.update(
       deltaTime,
       currentTime,
       this.camera.position,
-      lookDir
+      lookDir,
+      this.camera.rotation
     );
+    
+    // Update sword position to follow camera
+    const swordGroup = (this.meleeCombat as any).swordGroup;
+    if (swordGroup) {
+      const swordBasePos = new THREE.Vector3(0.4, -0.3, -0.4);
+      swordBasePos.applyQuaternion(this.camera.quaternion);
+      swordGroup.position.copy(this.camera.position).add(swordBasePos);
+      swordGroup.rotation.copy(this.camera.rotation);
+      swordGroup.rotation.z += Math.PI / 3;
+      swordGroup.rotation.y += Math.PI / 6;
+    }
     
     // Update recoil
     this.updateRecoil(deltaTime);
@@ -273,7 +290,7 @@ export class Player {
     this.syncCameraWithBody(deltaTime);
     
     // Update weapon mesh position
-    this.updateWeaponMesh(deltaTime);
+    this.updateWeaponMesh(deltaTime, currentTime);
     
     // Get movement state info
     const movementState = this.movement.getState();
@@ -290,6 +307,7 @@ export class Player {
   }
 
   private handleLook(input: InputState): void {
+    // Instant mouse response - no smoothing or lag (matching requirement)
     this.yaw -= input.mouseDeltaX * this.sensitivity;
     this.pitch -= input.mouseDeltaY * this.sensitivity;
     this.pitch = clamp(this.pitch, -Math.PI / 2 + 0.1, Math.PI / 2 - 0.1);
@@ -299,15 +317,20 @@ export class Player {
     if (input.weapon1 && this.currentWeapon !== 'rifle') {
       this.currentWeapon = 'rifle';
       this.getCurrentWeapon().cancelReload();
+      this.weaponAnimations.setWeaponType('rifle');
     } else if (input.weapon2 && this.currentWeapon !== 'shotgun') {
       this.currentWeapon = 'shotgun';
       this.getCurrentWeapon().cancelReload();
+      this.weaponAnimations.setWeaponType('shotgun');
     }
   }
 
   private handleReload(input: InputState, currentTime: number): void {
     if (input.reload) {
-      this.getCurrentWeapon().startReload(currentTime);
+      const weapon = this.getCurrentWeapon();
+      if (weapon.startReload(currentTime)) {
+        this.weaponAnimations.startReload(this.currentWeapon, currentTime);
+      }
     }
   }
 
@@ -409,9 +432,7 @@ export class Player {
     this.camera.updateProjectionMatrix();
   }
 
-  private updateWeaponMesh(deltaTime: number): void {
-    if (!this.weaponGroup.visible) return;
-    
+  private updateWeaponMesh(deltaTime: number, currentTime?: number): void {
     // Base position relative to camera
     const basePos = new THREE.Vector3(0.25, -0.2, -0.5);
     
@@ -437,19 +458,37 @@ export class Player {
       .add(this.weaponBob)
       .add(new THREE.Vector3(this.weaponSway.x, this.weaponSway.y, 0));
     
-    // Reload animation
-    if (this.getCurrentWeapon().isReloading()) {
-      offset.y -= 0.15;
-      offset.z += 0.1;
+    // Reload animation offset
+    const reloadOffset = new THREE.Vector3();
+    const weapon = this.getCurrentWeapon();
+    if (weapon.isReloading()) {
+      reloadOffset.y -= 0.15;
+      reloadOffset.z += 0.1;
+      
+      // Update reload animation
+      const reloadProgress = weapon.getReloadProgress(currentTime || 0);
+      this.weaponAnimations.updateReload(deltaTime, this.currentWeapon, reloadProgress);
+    } else {
+      this.weaponAnimations.finishReload();
     }
     
-    // Apply to weapon group
+    // Apply to weapon animations
+    const finalRotation = this.camera.rotation.clone();
+    finalRotation.z += this.movement.getTiltAngle() * 0.5;
+    this.weaponAnimations.updateWeaponPosition(
+      basePos.clone().add(reloadOffset),
+      finalRotation,
+      reloadOffset,
+      this.camera.position
+    );
+    
+    // Legacy weapon group (for compatibility)
+    offset.add(reloadOffset);
     offset.applyQuaternion(this.camera.quaternion);
     this.weaponGroup.position.copy(this.camera.position).add(offset);
     this.weaponGroup.rotation.copy(this.camera.rotation);
-    
-    // Add slight tilt based on movement
     this.weaponGroup.rotation.z += this.movement.getTiltAngle() * 0.5;
+    this.weaponGroup.visible = false; // Hide legacy, use new system
   }
 
   // Fire weapon
@@ -485,6 +524,14 @@ export class Player {
 
   getMovement(): AdvancedMovement {
     return this.movement;
+  }
+
+  getWeaponAnimations(): WeaponAnimations {
+    return this.weaponAnimations;
+  }
+
+  setMeleeCallbacks(callbacks: import('../combat/MeleeCombat').MeleeCombatCallbacks): void {
+    this.meleeCombat.setCallbacks(callbacks);
   }
 
   getHealth(): number {

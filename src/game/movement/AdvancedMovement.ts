@@ -107,9 +107,9 @@ export class AdvancedMovement {
 
   constructor(config?: Partial<MovementConfig>) {
     this.config = {
-      // Base movement - ULTRA FAST and buttery smooth
-      walkSpeed: 16,          // Fast base speed
-      sprintSpeed: 26,        // Very fast sprinting
+      // Base movement - Normal FPS speed (matching requirement)
+      walkSpeed: 12,          // Normal FPS walk speed
+      sprintSpeed: 18,        // Normal FPS sprint speed
       acceleration: 120,      // Instant acceleration feel
       deceleration: 80,       // Quick stop but not jarring
       airControl: 0.85,       // Excellent air control for skill expression
@@ -246,8 +246,8 @@ export class AdvancedMovement {
     let moveDir = new THREE.Vector3();
     if (input.forward) moveDir.add(forward);
     if (input.backward) moveDir.sub(forward);
-    if (input.left) moveDir.add(right);
-    if (input.right) moveDir.sub(right);
+    if (input.left) moveDir.sub(right);   // A = links (subtrahiert right = geht nach links)
+    if (input.right) moveDir.add(right);  // D = rechts (addiert right = geht nach rechts)
     if (moveDir.length() > 0) moveDir.normalize();
 
     // State machine

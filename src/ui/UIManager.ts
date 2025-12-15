@@ -77,6 +77,8 @@ export class UIManager {
 
   // Callbacks
   private onPlay: (() => void) | null = null;
+  private onPlayStory: (() => void) | null = null;
+  private onPlayWave: (() => void) | null = null;
   private onResume: (() => void) | null = null;
   private onRestart: (() => void) | null = null;
   private onQuitToMenu: (() => void) | null = null;
@@ -160,7 +162,20 @@ export class UIManager {
   }
 
   private setupEventListeners(): void {
-    // Main menu buttons
+    // Main menu buttons - Mode selection
+    document.getElementById('btn-story-mode')?.addEventListener('click', () => {
+      this.playButtonSound();
+      this.showScreen('playing');
+      this.onPlayStory?.();
+    });
+
+    document.getElementById('btn-wave-mode')?.addEventListener('click', () => {
+      this.playButtonSound();
+      this.showScreen('playing');
+      this.onPlayWave?.();
+    });
+
+    // Legacy play button (fallback)
     document.getElementById('btn-play')?.addEventListener('click', () => {
       this.playButtonSound();
       this.showScreen('playing');
@@ -732,6 +747,14 @@ export class UIManager {
   
   setOnPlay(callback: () => void): void {
     this.onPlay = callback;
+  }
+
+  setOnPlayStory(callback: () => void): void {
+    this.onPlayStory = callback;
+  }
+
+  setOnPlayWave(callback: () => void): void {
+    this.onPlayWave = callback;
   }
 
   setOnResume(callback: () => void): void {

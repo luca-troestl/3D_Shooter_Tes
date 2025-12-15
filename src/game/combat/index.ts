@@ -1,3 +1,2 @@
 export { MeleeCombat } from './MeleeCombat';
-export type { ComboMove, ComboState, SwordTrail } from './MeleeCombat';
-
+export type { SwordAttackResult, SwordAnimationState, MeleeCombatCallbacks } from './MeleeCombat';

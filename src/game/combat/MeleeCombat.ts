@@ -9,12 +9,17 @@ export interface SwordAttackResult {
 }
 
 export interface SwordAnimationState {
-  phase: 'idle' | 'draw' | 'slash' | 'recovery';
+  phase: 'idle' | 'anticipation' | 'draw' | 'ready' | 'slash' | 'recovery';
   progress: number;
   rotation: THREE.Euler;
   position: THREE.Vector3;
   scale: THREE.Vector3;
   slashTrailPoints: THREE.Vector3[];
+  // Hand positions
+  rightHandPos: THREE.Vector3;
+  leftHandPos: THREE.Vector3;
+  rightHandRot: THREE.Euler;
+  leftHandRot: THREE.Euler;
 }
 
 export interface MeleeCombatCallbacks {
@@ -22,14 +27,31 @@ export interface MeleeCombatCallbacks {
   onSlashHit?: (result: SwordAttackResult) => void;
   onSlashEnd?: () => void;
   onComboIncrease?: (combo: number) => void;
+  onSwordDraw?: () => void;
+  onSwordShing?: () => void;
 }
 
 export class MeleeCombat {
   // Sword mesh
   private swordGroup: THREE.Group;
-  private swordMesh: THREE.Mesh;
-  private swordTrail: THREE.Mesh;
-  private trailGeometry: THREE.BufferGeometry;
+  private swordMesh!: THREE.Mesh;
+  private swordTrail!: THREE.Mesh;
+  private trailGeometry!: THREE.BufferGeometry;
+  
+  // Hands
+  private rightHandGroup!: THREE.Group;
+  private leftHandGroup!: THREE.Group;
+  private rightHandMesh!: THREE.Mesh;
+  private leftHandMesh!: THREE.Mesh;
+  
+  // Afterimage effect
+  private afterimageGroup!: THREE.Group;
+  private afterimageMeshes: THREE.Mesh[] = [];
+  private maxAfterimages: number = 3;
+  
+  // Glint effect
+  private glintMesh!: THREE.Mesh;
+  private glintTimer: number = 0;
   
   // Animation state
   private animState: SwordAnimationState = {
@@ -38,7 +60,11 @@ export class MeleeCombat {
     rotation: new THREE.Euler(),
     position: new THREE.Vector3(),
     scale: new THREE.Vector3(1, 1, 1),
-    slashTrailPoints: []
+    slashTrailPoints: [],
+    rightHandPos: new THREE.Vector3(),
+    leftHandPos: new THREE.Vector3(),
+    rightHandRot: new THREE.Euler(),
+    leftHandRot: new THREE.Euler()
   };
   
   // Combat stats
@@ -48,10 +74,12 @@ export class MeleeCombat {
   private attackRange: number = 3.5;
   private attackCone: number = Math.PI / 2; // 90 degree cone
   
-  // Timing
-  private drawDuration: number = 0.08;     // Quick draw
-  private slashDuration: number = 0.12;    // Fast slash
-  private recoveryDuration: number = 0.15; // Brief recovery
+  // Timing - improved durations
+  private anticipationDuration: number = 0.1;  // Body shift, hand grab
+  private drawDuration: number = 0.4;          // Blade extraction
+  private readyDuration: number = 0.15;        // Brief pause for readability
+  private slashDuration: number = 0.35;        // Slash motion
+  private recoveryDuration: number = 0.2;     // Return to idle
   private impactFreezeDuration: number = 0.04;
   
   // Cooldown
@@ -73,13 +101,17 @@ export class MeleeCombat {
   // Callbacks
   private callbacks: MeleeCombatCallbacks = {};
   
-  // Colors
+  // Colors - matching reference image
   private colors = {
-    blade: 0x4ECDC4,        // Teal
-    bladeEmissive: 0x00FFFF, // Cyan glow
+    blade: 0xC0C0C0,        // Silver-gray metallic blade
+    bladeEmissive: 0xFFFFFF, // White highlights on edges
+    bladeWear: 0x8B7355,    // Purple/brown wear tones
     trail: 0xFFE135,         // Yellow
     trailEnd: 0xFF6B6B,      // Red
-    handle: 0x2C3E50         // Dark
+    guard: 0xFFD700,        // Golden guard and pommel
+    handle: 0x8B4513,       // Reddish-brown wood/leather handle
+    hand: 0xFFDBAC,          // Skin tone
+    handOutline: 0x8B6F47    // Dark outline
   };
 
   constructor(parentObject: THREE.Object3D) {
@@ -89,69 +121,214 @@ export class MeleeCombat {
     // Create sword mesh - stylized cartoon katana
     this.createSwordMesh();
     
+    // Create hands
+    this.createHands();
+    
     // Create trail mesh
     this.createTrailMesh();
     
+    // Create afterimage effect
+    this.createAfterimageEffect();
+    
+    // Create glint effect
+    this.createGlintEffect();
+    
     parentObject.add(this.swordGroup);
     
-    // Position sword off-screen when idle (right side, for left-hand draw)
-    this.swordGroup.position.set(0.8, -0.5, -0.3);
-    this.swordGroup.rotation.set(0, Math.PI / 4, Math.PI / 2);
+    // Position sword visible but ready (right side, for left-hand draw)
+    // Sword is always visible when equipped (matching requirement)
+    this.swordGroup.position.set(0.4, -0.3, -0.4);
+    this.swordGroup.rotation.set(0, Math.PI / 6, Math.PI / 3);
+    this.swordGroup.visible = true; // Always visible
   }
 
   private createSwordMesh(): void {
-    // Blade - elongated with cartoon proportions
+    // Blade - broad blade matching reference image
     const bladeShape = new THREE.Shape();
-    bladeShape.moveTo(0, 0);
-    bladeShape.lineTo(0.08, 0);
-    bladeShape.lineTo(0.06, 1.2);
-    bladeShape.lineTo(0, 1.3);
-    bladeShape.lineTo(-0.02, 1.2);
-    bladeShape.lineTo(0, 0);
+    bladeShape.moveTo(-0.06, 0);
+    bladeShape.lineTo(0.06, 0);
+    bladeShape.lineTo(0.05, 1.0);
+    bladeShape.lineTo(0, 1.1);  // Sharp point
+    bladeShape.lineTo(-0.05, 1.0);
+    bladeShape.lineTo(-0.06, 0);
     
     const extrudeSettings = {
-      depth: 0.02,
+      depth: 0.03,
       bevelEnabled: true,
-      bevelThickness: 0.01,
-      bevelSize: 0.01,
-      bevelSegments: 2
+      bevelThickness: 0.008,
+      bevelSize: 0.008,
+      bevelSegments: 3
     };
     
     const bladeGeometry = new THREE.ExtrudeGeometry(bladeShape, extrudeSettings);
-    const bladeMaterial = new THREE.MeshToonMaterial({
+    
+    // Metallic blade with wear - matching reference
+    const bladeMaterial = new THREE.MeshStandardMaterial({
       color: this.colors.blade,
+      metalness: 0.8,
+      roughness: 0.3,
       emissive: this.colors.bladeEmissive,
-      emissiveIntensity: 0.3
+      emissiveIntensity: 0.1
     });
     
     this.swordMesh = new THREE.Mesh(bladeGeometry, bladeMaterial);
     
-    // Handle
-    const handleGeometry = new THREE.CylinderGeometry(0.03, 0.035, 0.25, 8);
-    const handleMaterial = new THREE.MeshToonMaterial({ color: this.colors.handle });
+    // Add wear details (scratches/streaks)
+    const wearGeometry = new THREE.BoxGeometry(0.001, 0.8, 0.02);
+    const wearMaterial = new THREE.MeshBasicMaterial({ 
+      color: this.colors.bladeWear,
+      transparent: true,
+      opacity: 0.3
+    });
+    for (let i = 0; i < 3; i++) {
+      const wear = new THREE.Mesh(wearGeometry, wearMaterial);
+      wear.position.set((Math.random() - 0.5) * 0.04, 0.3 + i * 0.2, 0.015);
+      wear.rotation.z = (Math.random() - 0.5) * 0.1;
+      this.swordGroup.add(wear);
+    }
+    
+    // Handle - reddish-brown, ergonomic shape matching reference
+    const handleShape = new THREE.Shape();
+    handleShape.moveTo(-0.025, 0);
+    handleShape.lineTo(0.025, 0);
+    handleShape.lineTo(0.03, -0.15);
+    handleShape.lineTo(0.02, -0.25);
+    handleShape.lineTo(-0.02, -0.25);
+    handleShape.lineTo(-0.03, -0.15);
+    handleShape.lineTo(-0.025, 0);
+    
+    const handleExtrudeSettings = {
+      depth: 0.04,
+      bevelEnabled: true,
+      bevelThickness: 0.005,
+      bevelSize: 0.005,
+      bevelSegments: 2
+    };
+    
+    const handleGeometry = new THREE.ExtrudeGeometry(handleShape, handleExtrudeSettings);
+    const handleMaterial = new THREE.MeshStandardMaterial({ 
+      color: this.colors.handle,
+      roughness: 0.7,
+      metalness: 0.1
+    });
     const handle = new THREE.Mesh(handleGeometry, handleMaterial);
-    handle.position.set(0.03, -0.15, 0.01);
+    handle.position.set(0, -0.12, 0);
     handle.rotation.x = Math.PI / 2;
     
-    // Guard
-    const guardGeometry = new THREE.BoxGeometry(0.2, 0.03, 0.04);
-    const guardMaterial = new THREE.MeshToonMaterial({ color: this.colors.trail });
-    const guard = new THREE.Mesh(guardGeometry, guardMaterial);
-    guard.position.set(0.03, -0.02, 0.01);
-    
-    // Outline for cartoon effect
-    const outlineMaterial = new THREE.MeshBasicMaterial({
-      color: 0x000000,
-      side: THREE.BackSide
+    // Guard - bright golden/brass matching reference
+    const guardGeometry = new THREE.BoxGeometry(0.25, 0.04, 0.05);
+    const guardMaterial = new THREE.MeshStandardMaterial({ 
+      color: this.colors.guard,
+      metalness: 0.9,
+      roughness: 0.2
     });
+    const guard = new THREE.Mesh(guardGeometry, guardMaterial);
+    guard.position.set(0, -0.02, 0);
     
-    const bladeOutline = new THREE.Mesh(bladeGeometry.clone(), outlineMaterial);
-    bladeOutline.scale.multiplyScalar(1.1);
+    // Pommel - spherical, matching guard color
+    const pommelGeometry = new THREE.SphereGeometry(0.025, 12, 8);
+    const pommelMaterial = new THREE.MeshStandardMaterial({ 
+      color: this.colors.guard,
+      metalness: 0.9,
+      roughness: 0.2
+    });
+    const pommel = new THREE.Mesh(pommelGeometry, pommelMaterial);
+    pommel.position.set(0, -0.27, 0);
+    
+    // Edge highlights (sharp edges)
+    const edgeGeometry = new THREE.BoxGeometry(0.001, 1.0, 0.03);
+    const edgeMaterial = new THREE.MeshBasicMaterial({
+      color: 0xFFFFFF,
+      transparent: true,
+      opacity: 0.5,
+      blending: THREE.AdditiveBlending
+    });
+    [-0.06, 0.06].forEach(offsetX => {
+      const edge = new THREE.Mesh(edgeGeometry, edgeMaterial);
+      edge.position.set(offsetX, 0.55, 0.015);
+      this.swordGroup.add(edge);
+    });
     
     this.swordGroup.add(this.swordMesh);
     this.swordGroup.add(handle);
     this.swordGroup.add(guard);
-    this.swordGroup.add(bladeOutline);
+    this.swordGroup.add(pommel);
+    
+    // Make sword always visible when equipped
+    this.swordGroup.visible = true;
+  }
+
+  private createHands(): void {
+    // Right hand (stabilizes grip)
+    this.rightHandGroup = new THREE.Group();
+    const rightHandGeometry = new THREE.BoxGeometry(0.12, 0.15, 0.08);
+    const rightHandMaterial = new THREE.MeshToonMaterial({ color: this.colors.hand });
+    this.rightHandMesh = new THREE.Mesh(rightHandGeometry, rightHandMaterial);
+    
+    // Right hand outline
+    const rightHandOutline = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.17, 0.10),
+      new THREE.MeshBasicMaterial({ color: this.colors.handOutline, side: THREE.BackSide })
+    );
+    
+    this.rightHandGroup.add(this.rightHandMesh);
+    this.rightHandGroup.add(rightHandOutline);
+    this.swordGroup.add(this.rightHandGroup);
+    
+    // Left hand (draws sword)
+    this.leftHandGroup = new THREE.Group();
+    const leftHandGeometry = new THREE.BoxGeometry(0.12, 0.15, 0.08);
+    const leftHandMaterial = new THREE.MeshToonMaterial({ color: this.colors.hand });
+    this.leftHandMesh = new THREE.Mesh(leftHandGeometry, leftHandMaterial);
+    
+    // Left hand outline
+    const leftHandOutline = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.17, 0.10),
+      new THREE.MeshBasicMaterial({ color: this.colors.handOutline, side: THREE.BackSide })
+    );
+    
+    this.leftHandGroup.add(this.leftHandMesh);
+    this.leftHandGroup.add(leftHandOutline);
+    this.swordGroup.add(this.leftHandGroup);
+    
+    // Initial hand positions (off-screen)
+    this.rightHandGroup.position.set(0.1, -0.15, -0.05);
+    this.leftHandGroup.position.set(0.15, -0.15, -0.05);
+  }
+
+  private createAfterimageEffect(): void {
+    this.afterimageGroup = new THREE.Group();
+    this.swordGroup.parent?.add(this.afterimageGroup);
+    
+    for (let i = 0; i < this.maxAfterimages; i++) {
+      const afterimageGeometry = new THREE.ExtrudeGeometry(
+        new THREE.Shape().moveTo(0, 0).lineTo(0.08, 0).lineTo(0.06, 1.2).lineTo(0, 1.3).lineTo(-0.02, 1.2).lineTo(0, 0),
+        { depth: 0.02, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.01, bevelSegments: 2 }
+      );
+      const afterimageMaterial = new THREE.MeshBasicMaterial({
+        color: this.colors.blade,
+        transparent: true,
+        opacity: 0.3 - (i * 0.1),
+        blending: THREE.AdditiveBlending
+      });
+      const afterimage = new THREE.Mesh(afterimageGeometry, afterimageMaterial);
+      afterimage.visible = false;
+      this.afterimageMeshes.push(afterimage);
+      this.afterimageGroup.add(afterimage);
+    }
+  }
+
+  private createGlintEffect(): void {
+    const glintGeometry = new THREE.PlaneGeometry(0.3, 0.05);
+    const glintMaterial = new THREE.MeshBasicMaterial({
+      color: 0xFFFFFF,
+      transparent: true,
+      opacity: 0.8,
+      blending: THREE.AdditiveBlending
+    });
+    this.glintMesh = new THREE.Mesh(glintGeometry, glintMaterial);
+    this.glintMesh.visible = false;
+    this.swordGroup.add(this.glintMesh);
   }
 
   private createTrailMesh(): void {
@@ -190,15 +367,21 @@ export class MeleeCombat {
     if (!this.canAttack(currentTime)) return;
     
     this.lastAttackTime = currentTime;
-    this.animState.phase = 'draw';
+    this.animState.phase = 'anticipation';
     this.animState.progress = 0;
     this.swordGroup.visible = true;
+    this.leftHandGroup.visible = true;
+    this.rightHandGroup.visible = true;
     this.trailPoints = [];
+    this.glintTimer = 0;
+    
+    // Hide all afterimages
+    this.afterimageMeshes.forEach(mesh => mesh.visible = false);
     
     this.callbacks.onSlashStart?.();
   }
 
-  update(deltaTime: number, currentTime: number, cameraPosition: THREE.Vector3, cameraDirection: THREE.Vector3): SwordAttackResult | null {
+  update(deltaTime: number, currentTime: number, cameraPosition: THREE.Vector3, cameraDirection: THREE.Vector3, cameraRotation?: THREE.Euler): SwordAttackResult | null {
     // Update combo timeout
     if (currentTime - this.lastHitTime > this.comboTimeout && this.comboCount > 0) {
       this.comboCount = 0;
@@ -210,8 +393,14 @@ export class MeleeCombat {
       return null;
     }
     
+    // Sword is always visible when equipped (matching reference requirement)
+    // Only hide hands when idle
     if (this.animState.phase === 'idle') {
-      this.swordGroup.visible = false;
+      this.leftHandGroup.visible = false;
+      this.rightHandGroup.visible = false;
+      // Keep sword visible and positioned ready (right side)
+      this.swordGroup.position.set(0.4, -0.3, -0.4);
+      this.swordGroup.rotation.set(0, Math.PI / 6, Math.PI / 3);
       return null;
     }
     
@@ -219,8 +408,14 @@ export class MeleeCombat {
     let result: SwordAttackResult | null = null;
     
     switch (this.animState.phase) {
+      case 'anticipation':
+        result = this.updateAnticipationPhase(deltaTime);
+        break;
       case 'draw':
         result = this.updateDrawPhase(deltaTime);
+        break;
+      case 'ready':
+        result = this.updateReadyPhase(deltaTime);
         break;
       case 'slash':
         result = this.updateSlashPhase(deltaTime, cameraPosition, cameraDirection);
@@ -233,39 +428,140 @@ export class MeleeCombat {
     // Update trail
     this.updateTrail(deltaTime);
     
+    // Update afterimages
+    this.updateAfterimages(deltaTime);
+    
+    // Update glint
+    this.updateGlint(deltaTime);
+    
     return result;
+  }
+
+  private updateAnticipationPhase(deltaTime: number): null {
+    this.animState.progress += deltaTime / this.anticipationDuration;
+    const t = this.easeOutQuad(Math.min(1, this.animState.progress));
+    
+    // Body shifts slightly right, left hand reaches for grip
+    this.swordGroup.position.set(
+      THREE.MathUtils.lerp(0.8, 0.75, t),   // Slight right shift
+      THREE.MathUtils.lerp(-0.5, -0.45, t), // Slight up
+      THREE.MathUtils.lerp(-0.3, -0.25, t)  // Slight forward
+    );
+    
+    // Left hand reaches for grip
+    this.leftHandGroup.position.set(
+      THREE.MathUtils.lerp(0.15, 0.12, t),  // Move to grip position
+      THREE.MathUtils.lerp(-0.15, -0.12, t),
+      THREE.MathUtils.lerp(-0.05, -0.08, t)
+    );
+    this.leftHandGroup.rotation.set(
+      THREE.MathUtils.lerp(0, 0.2, t),      // Grip tightening
+      0,
+      THREE.MathUtils.lerp(0, -0.1, t)
+    );
+    
+    // Right hand stabilizes
+    this.rightHandGroup.position.set(
+      THREE.MathUtils.lerp(0.1, 0.08, t),
+      THREE.MathUtils.lerp(-0.15, -0.12, t),
+      THREE.MathUtils.lerp(-0.05, -0.08, t)
+    );
+    
+    if (this.animState.progress >= 1) {
+      this.animState.phase = 'draw';
+      this.animState.progress = 0;
+    }
+    
+    return null;
   }
 
   private updateDrawPhase(deltaTime: number): null {
     this.animState.progress += deltaTime / this.drawDuration;
-    
-    // Animation: sword drawn from right side with left hand
-    // Start: off-screen right, blade pointing up
-    // End: ready position (center-right, angled for diagonal slash)
-    
     const t = this.easeOutQuad(Math.min(1, this.animState.progress));
     
-    // Position interpolation
+    // Left hand actively pulls sword out
+    // Blade slides out visibly with metallic glint
+    const bladeExtraction = Math.min(1, t * 1.5); // Blade fully out at 66% of draw
+    
+    // Sword position - moves from right side to ready position
     this.swordGroup.position.set(
-      THREE.MathUtils.lerp(0.8, 0.25, t),   // Move from right to center-right
-      THREE.MathUtils.lerp(-0.5, -0.15, t), // Move up
-      THREE.MathUtils.lerp(-0.3, -0.5, t)   // Move forward
+      THREE.MathUtils.lerp(0.75, 0.25, t),   // Move from right to center-right
+      THREE.MathUtils.lerp(-0.45, -0.15, t), // Move up
+      THREE.MathUtils.lerp(-0.25, -0.5, t)   // Move forward
     );
     
-    // Rotation interpolation - prepare for bottom-left to top-left slash
+    // Rotation - blade rotates as it's drawn
     this.swordGroup.rotation.set(
       THREE.MathUtils.lerp(0, -0.3, t),
       THREE.MathUtils.lerp(Math.PI / 4, -Math.PI / 6, t),
       THREE.MathUtils.lerp(Math.PI / 2, Math.PI / 4, t)
     );
     
-    // Scale - slight squash anticipation
-    const squash = 1 - Math.sin(t * Math.PI) * 0.1;
-    this.swordGroup.scale.set(squash, 1.1 - squash * 0.1, squash);
+    // Left hand pulls back as blade extracts
+    this.leftHandGroup.position.set(
+      THREE.MathUtils.lerp(0.12, 0.18, t * 0.8),  // Pulls back
+      THREE.MathUtils.lerp(-0.12, -0.10, t),
+      THREE.MathUtils.lerp(-0.08, -0.12, t)
+    );
+    this.leftHandGroup.rotation.set(
+      THREE.MathUtils.lerp(0.2, 0.4, t),  // More grip tightening
+      0,
+      THREE.MathUtils.lerp(-0.1, -0.2, t)
+    );
+    
+    // Right hand stabilizes grip
+    this.rightHandGroup.position.set(
+      THREE.MathUtils.lerp(0.08, 0.06, t),
+      THREE.MathUtils.lerp(-0.12, -0.10, t),
+      THREE.MathUtils.lerp(-0.08, -0.10, t)
+    );
+    
+    // Glint effect during extraction (at 50% of draw)
+    if (t > 0.4 && t < 0.6) {
+      this.glintMesh.visible = true;
+      this.glintMesh.position.set(0, bladeExtraction * 0.6, 0);
+      this.glintMesh.rotation.z = Math.PI / 4;
+      this.glintTimer = 0.2;
+    }
+    
+    // Play draw sound at 50% extraction
+    if (t > 0.45 && t < 0.55) {
+      this.callbacks.onSwordDraw?.();
+    }
+    
+    // Play shing sound when blade fully out
+    if (t > 0.9 && t < 0.95) {
+      this.callbacks.onSwordShing?.();
+    }
+    
+    if (this.animState.progress >= 1) {
+      this.animState.phase = 'ready';
+      this.animState.progress = 0;
+      this.glintMesh.visible = false;
+    }
+    
+    return null;
+  }
+
+  private updateReadyPhase(deltaTime: number): null {
+    this.animState.progress += deltaTime / this.readyDuration;
+    const t = Math.min(1, this.animState.progress);
+    
+    // Brief pause - sword fully drawn, hands in position
+    // Slight settling motion for readability
+    const settle = Math.sin(t * Math.PI) * 0.02;
+    this.swordGroup.position.y += settle;
+    
+    // Hands maintain grip with micro-animations
+    const gripTighten = Math.sin(t * Math.PI * 2) * 0.01;
+    this.leftHandGroup.scale.set(1 + gripTighten, 1 + gripTighten, 1 + gripTighten);
+    this.rightHandGroup.scale.set(1 + gripTighten * 0.5, 1 + gripTighten * 0.5, 1 + gripTighten * 0.5);
     
     if (this.animState.progress >= 1) {
       this.animState.phase = 'slash';
       this.animState.progress = 0;
+      this.leftHandGroup.scale.set(1, 1, 1);
+      this.rightHandGroup.scale.set(1, 1, 1);
     }
     
     return null;
@@ -274,16 +570,20 @@ export class MeleeCombat {
   private updateSlashPhase(deltaTime: number, cameraPosition: THREE.Vector3, cameraDirection: THREE.Vector3): SwordAttackResult | null {
     this.animState.progress += deltaTime / this.slashDuration;
     
-    // Animation: diagonal slash from bottom-left to top-left
-    // This creates a dramatic upward slash motion
-    
+    // Animation: half-circular slash from bottom-left to top-left
     const t = this.easeInOutQuad(Math.min(1, this.animState.progress));
     
-    // Position: sweep from bottom-right to top-left
+    // Arc motion - half circle
+    const angle = t * Math.PI; // 0 to PI for half circle
+    const radius = 0.3;
+    const centerX = 0.25;
+    const centerY = -0.15;
+    
+    // Position: arc sweep
     this.swordGroup.position.set(
-      THREE.MathUtils.lerp(0.25, -0.35, t),  // Sweep left
-      THREE.MathUtils.lerp(-0.15, 0.3, t),   // Sweep up
-      THREE.MathUtils.lerp(-0.5, -0.4, t)    // Slight forward then back
+      centerX + Math.cos(angle + Math.PI) * radius,  // Sweep left in arc
+      centerY + Math.sin(angle + Math.PI) * radius + 0.15, // Sweep up
+      THREE.MathUtils.lerp(-0.5, -0.4, t)
     );
     
     // Rotation: blade follows the slash arc
@@ -293,12 +593,25 @@ export class MeleeCombat {
       THREE.MathUtils.lerp(Math.PI / 4, -Math.PI / 4, t)
     );
     
-    // Scale - stretch during fast part of swing (smear effect)
+    // Motion blur - selective stretch on blade only
     const stretchFactor = Math.sin(t * Math.PI);
+    const motionBlur = stretchFactor > 0.5 ? stretchFactor : 0;
     this.swordGroup.scale.set(
-      1 - stretchFactor * 0.15,
-      1 + stretchFactor * 0.3,  // Stretch along blade
-      1 - stretchFactor * 0.15
+      1 - motionBlur * 0.15,
+      1 + motionBlur * 0.3,  // Stretch along blade
+      1 - motionBlur * 0.15
+    );
+    
+    // Hands follow the slash motion
+    this.leftHandGroup.position.set(
+      this.swordGroup.position.x + 0.12,
+      this.swordGroup.position.y - 0.05,
+      this.swordGroup.position.z - 0.05
+    );
+    this.rightHandGroup.position.set(
+      this.swordGroup.position.x + 0.06,
+      this.swordGroup.position.y - 0.05,
+      this.swordGroup.position.z - 0.05
     );
     
     // Add trail point
@@ -308,10 +621,22 @@ export class MeleeCombat {
     tipPosition.add(cameraPosition);
     this.trailPoints.push(tipPosition.clone());
     
-    // Check for hit at peak of slash (middle of animation)
+    // Afterimage effect during fast part
+    if (t > 0.3 && t < 0.8 && this.trailPoints.length % 3 === 0) {
+      this.addAfterimage();
+    }
+    
+    // Glint animation along blade edge
+    if (t > 0.2 && t < 0.8) {
+      this.glintMesh.visible = true;
+      this.glintMesh.position.set(0, 0.3 + (t - 0.2) * 0.6, 0);
+      this.glintMesh.rotation.z = Math.PI / 4 + t * Math.PI;
+      this.glintTimer = 0.1;
+    }
+    
+    // Check for hit at 70% of animation (peak impact)
     let result: SwordAttackResult | null = null;
-    if (t >= 0.3 && t <= 0.7 && this.animState.progress < 1) {
-      // Return attack info - actual hit detection done in Game.ts
+    if (t >= 0.65 && t <= 0.75 && this.animState.progress < 1) {
       const isCritical = Math.random() < this.critChance;
       const damage = this.baseDamage * (isCritical ? this.critMultiplier : 1) * (1 + this.comboCount * 0.2);
       
@@ -327,6 +652,7 @@ export class MeleeCombat {
     if (this.animState.progress >= 1) {
       this.animState.phase = 'recovery';
       this.animState.progress = 0;
+      this.glintMesh.visible = false;
       this.callbacks.onSlashEnd?.();
     }
     
@@ -338,7 +664,7 @@ export class MeleeCombat {
     
     const t = this.easeOutQuad(Math.min(1, this.animState.progress));
     
-    // Return to off-screen
+    // Return to off-screen with follow-through
     this.swordGroup.position.set(
       THREE.MathUtils.lerp(-0.35, 0.6, t),
       THREE.MathUtils.lerp(0.3, -0.4, t),
@@ -351,16 +677,78 @@ export class MeleeCombat {
       THREE.MathUtils.lerp(-Math.PI / 4, Math.PI / 2, t)
     );
     
+    // Hands return to off-screen position
+    this.leftHandGroup.position.set(
+      THREE.MathUtils.lerp(this.leftHandGroup.position.x, 0.15, t),
+      THREE.MathUtils.lerp(this.leftHandGroup.position.y, -0.15, t),
+      THREE.MathUtils.lerp(this.leftHandGroup.position.z, -0.05, t)
+    );
+    this.rightHandGroup.position.set(
+      THREE.MathUtils.lerp(this.rightHandGroup.position.x, 0.1, t),
+      THREE.MathUtils.lerp(this.rightHandGroup.position.y, -0.15, t),
+      THREE.MathUtils.lerp(this.rightHandGroup.position.z, -0.05, t)
+    );
+    
     // Scale back to normal
     this.swordGroup.scale.lerp(new THREE.Vector3(1, 1, 1), t);
     
     if (this.animState.progress >= 1) {
       this.animState.phase = 'idle';
       this.animState.progress = 0;
-      this.swordGroup.visible = false;
+      // Sword stays visible (matching requirement)
+      this.swordGroup.visible = true;
+      this.leftHandGroup.visible = false;
+      this.rightHandGroup.visible = false;
+      // Return to ready position
+      this.swordGroup.position.set(0.4, -0.3, -0.4);
+      this.swordGroup.rotation.set(0, Math.PI / 6, Math.PI / 3);
     }
     
     return null;
+  }
+
+  private addAfterimage(): void {
+    // Find next available afterimage slot
+    for (let i = 0; i < this.afterimageMeshes.length; i++) {
+      if (!this.afterimageMeshes[i].visible) {
+        const afterimage = this.afterimageMeshes[i];
+        afterimage.visible = true;
+        afterimage.position.copy(this.swordGroup.position);
+        afterimage.rotation.copy(this.swordGroup.rotation);
+        afterimage.scale.copy(this.swordGroup.scale);
+        
+        // Fade out over time
+        const material = afterimage.material as THREE.MeshBasicMaterial;
+        material.opacity = 0.3;
+        break;
+      }
+    }
+  }
+
+  private updateAfterimages(deltaTime: number): void {
+    this.afterimageMeshes.forEach((mesh, index) => {
+      if (mesh.visible) {
+        const material = mesh.material as THREE.MeshBasicMaterial;
+        material.opacity -= deltaTime * 2; // Fade out
+        
+        if (material.opacity <= 0) {
+          mesh.visible = false;
+          material.opacity = 0.3; // Reset for next use
+        }
+      }
+    });
+  }
+
+  private updateGlint(deltaTime: number): void {
+    if (this.glintTimer > 0) {
+      this.glintTimer -= deltaTime;
+      if (this.glintTimer <= 0) {
+        this.glintMesh.visible = false;
+      } else {
+        const material = this.glintMesh.material as THREE.MeshBasicMaterial;
+        material.opacity = this.glintTimer / 0.2 * 0.8;
+      }
+    }
   }
 
   private updateTrail(deltaTime: number): void {
@@ -439,6 +827,22 @@ export class MeleeCombat {
     return this.animState.phase !== 'idle';
   }
 
+  reset(): void {
+    this.animState.phase = 'idle';
+    this.animState.progress = 0;
+    this.comboCount = 0;
+    this.lastAttackTime = 0;
+    this.lastHitTime = 0;
+    this.swordGroup.visible = true;
+    this.swordTrail.visible = false;
+    this.glintMesh.visible = false;
+    
+    // Hide afterimages
+    this.afterimageMeshes.forEach(mesh => {
+      mesh.visible = false;
+    });
+  }
+
   // Easing functions
   private easeOutQuad(t: number): number {
     return 1 - (1 - t) * (1 - t);
@@ -455,9 +859,29 @@ export class MeleeCombat {
     if (this.swordTrail.parent) {
       this.swordTrail.parent.remove(this.swordTrail);
     }
+    if (this.afterimageGroup.parent) {
+      this.afterimageGroup.parent.remove(this.afterimageGroup);
+    }
+    
     this.swordMesh.geometry.dispose();
     (this.swordMesh.material as THREE.Material).dispose();
     this.trailGeometry.dispose();
     (this.swordTrail.material as THREE.Material).dispose();
+    
+    // Dispose hands
+    this.rightHandMesh.geometry.dispose();
+    (this.rightHandMesh.material as THREE.Material).dispose();
+    this.leftHandMesh.geometry.dispose();
+    (this.leftHandMesh.material as THREE.Material).dispose();
+    
+    // Dispose afterimages
+    this.afterimageMeshes.forEach(mesh => {
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+    });
+    
+    // Dispose glint
+    this.glintMesh.geometry.dispose();
+    (this.glintMesh.material as THREE.Material).dispose();
   }
 }

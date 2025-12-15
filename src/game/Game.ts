@@ -160,6 +160,22 @@ export class Game {
     this.player.setBaseFov(this.settings.fov);
     this.player.reset(this.arena.getPlayerSpawnPosition());
     
+    // Set melee combat callbacks for sounds
+    this.player.setMeleeCallbacks({
+      onSlashStart: () => {
+        // Weapon visibility handled by weapon animations
+      },
+      onSlashEnd: () => {
+        // Weapon visibility handled by weapon animations
+      },
+      onSwordDraw: () => {
+        this.audioManager.play('sword_draw');
+      },
+      onSwordShing: () => {
+        this.audioManager.play('sword_shing');
+      }
+    });
+    
     // Create pools
     this.projectilePool = new ProjectilePool(
       this.renderEngine.getScene(),
@@ -415,8 +431,18 @@ export class Game {
     if (!weapon.canFire(currentTime)) {
       if (weapon.getCurrentAmmo() === 0 && !weapon.isReloading()) {
         this.audioManager.play('empty_clip');
-        weapon.startReload(currentTime);
-        this.audioManager.play('reload');
+        const weaponType = this.player.getCurrentWeaponType();
+        if (weapon.startReload(currentTime)) {
+          this.player.getWeaponAnimations().startReload(weaponType, currentTime);
+          // Play reload sounds based on weapon type
+          if (weaponType === 'rifle') {
+            setTimeout(() => this.audioManager.play('mag_drop'), 200);
+            setTimeout(() => this.audioManager.play('mag_insert'), 500);
+            setTimeout(() => this.audioManager.play('bolt_snap'), 1600);
+          } else {
+            // Shotgun shell insert sounds will be played per shell
+          }
+        }
       }
       return;
     }
