@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cartoon Shooter 3D</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Rubik:wght@400;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="game-canvas"></canvas>
+    
+    <!-- Main Menu -->
+    <div id="main-menu" class="menu-screen">
+      <div class="menu-background"></div>
+      <div class="menu-content">
+        <h1 class="game-title">CARTOON<span class="title-accent">SHOOTER</span></h1>
+        <div class="menu-subtitle">SURVIVE THE WAVES!</div>
+        <div class="menu-buttons">
+          <button class="menu-btn primary" id="btn-play">
+            <span class="btn-icon">▶</span> PLAY
+          </button>
+          <button class="menu-btn" id="btn-settings">
+            <span class="btn-icon">⚙</span> SETTINGS
+          </button>
+          <button class="menu-btn" id="btn-controls">
+            <span class="btn-icon">🎮</span> CONTROLS
+          </button>
+          <button class="menu-btn" id="btn-credits">
+            <span class="btn-icon">★</span> CREDITS
+          </button>
+        </div>
+        <div class="highscore-display">
+          <span class="highscore-label">HIGHSCORE</span>
+          <span class="highscore-value" id="menu-highscore">0</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings Menu -->
+    <div id="settings-menu" class="menu-screen hidden">
+      <div class="menu-background"></div>
+      <div class="menu-content">
+        <h2 class="menu-title">SETTINGS</h2>
+        <div class="settings-container">
+          <div class="setting-group">
+            <label class="setting-label">MOUSE SENSITIVITY</label>
+            <div class="setting-control">
+              <input type="range" id="setting-sensitivity" min="0.1" max="3" step="0.1" value="1">
+              <span class="setting-value" id="sensitivity-value">1.0</span>
+            </div>
+          </div>
+          <div class="setting-group">
+            <label class="setting-label">MASTER VOLUME</label>
+            <div class="setting-control">
+              <input type="range" id="setting-volume" min="0" max="1" step="0.1" value="0.7">
+              <span class="setting-value" id="volume-value">70%</span>
+            </div>
+          </div>
+          <div class="setting-group">
+            <label class="setting-label">FIELD OF VIEW</label>
+            <div class="setting-control">
+              <input type="range" id="setting-fov" min="60" max="120" step="5" value="75">
+              <span class="setting-value" id="fov-value">75°</span>
+            </div>
+          </div>
+          <div class="setting-group">
+            <label class="setting-label">GRAPHICS QUALITY</label>
+            <div class="setting-control">
+              <select id="setting-graphics">
+                <option value="low">LOW</option>
+                <option value="medium" selected>MEDIUM</option>
+                <option value="high">HIGH</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="menu-buttons">
+          <button class="menu-btn" id="btn-settings-back">
+            <span class="btn-icon">←</span> BACK
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Controls Menu -->
+    <div id="controls-menu" class="menu-screen hidden">
+      <div class="menu-background"></div>
+      <div class="menu-content">
+        <h2 class="menu-title">CONTROLS</h2>
+        <div class="controls-container">
+          <div class="control-section">
+            <div class="section-title">🏃 MOVEMENT</div>
+            <div class="control-row"><span class="key">W A S D</span><span class="action">Move</span></div>
+            <div class="control-row"><span class="key">MOUSE</span><span class="action">Look Around</span></div>
+            <div class="control-row"><span class="key">SPACE</span><span class="action">Jump</span></div>
+            <div class="control-row"><span class="key">SPACE x2</span><span class="action">Double Jump</span></div>
+            <div class="control-row"><span class="key">SHIFT</span><span class="action">Dash (while moving)</span></div>
+            <div class="control-row"><span class="key">CTRL / C</span><span class="action">Slide (while running)</span></div>
+            <div class="control-row"><span class="key">WALL + W</span><span class="action">Wallrun (auto)</span></div>
+          </div>
+          <div class="control-section">
+            <div class="section-title">⚔️ COMBAT</div>
+            <div class="control-row"><span class="key">LMB</span><span class="action">Shoot</span></div>
+            <div class="control-row"><span class="key">V</span><span class="action">Sword Slash</span></div>
+            <div class="control-row"><span class="key">R</span><span class="action">Reload</span></div>
+            <div class="control-row"><span class="key">1</span><span class="action">Rifle</span></div>
+            <div class="control-row"><span class="key">2</span><span class="action">Shotgun</span></div>
+          </div>
+          <div class="control-section">
+            <div class="section-title">⚙ OTHER</div>
+            <div class="control-row"><span class="key">ESC</span><span class="action">Pause</span></div>
+            <div class="control-row"><span class="key">M</span><span class="action">Toggle Mute</span></div>
+          </div>
+        </div>
+        <div class="menu-buttons">
+          <button class="menu-btn" id="btn-controls-back">
+            <span class="btn-icon">←</span> BACK
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Credits Menu -->
+    <div id="credits-menu" class="menu-screen hidden">
+      <div class="menu-background"></div>
+      <div class="menu-content">
+        <h2 class="menu-title">CREDITS</h2>
+        <div class="credits-container">
+          <p class="credit-line">CARTOON SHOOTER 3D</p>
+          <p class="credit-line">A Fast-Paced Arcade FPS</p>
+          <br>
+          <p class="credit-line">Built with:</p>
+          <p class="credit-line tech">Three.js • Cannon-ES • TypeScript</p>
+          <br>
+          <p class="credit-line">© 2024</p>
+        </div>
+        <div class="menu-buttons">
+          <button class="menu-btn" id="btn-credits-back">
+            <span class="btn-icon">←</span> BACK
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+      <!-- Crosshair -->
+      <div class="crosshair">
+        <div class="crosshair-dot"></div>
+        <div class="crosshair-line top"></div>
+        <div class="crosshair-line bottom"></div>
+        <div class="crosshair-line left"></div>
+        <div class="crosshair-line right"></div>
+      </div>
+      
+      <!-- Bottom HUD -->
+      <div class="hud-bottom">
+        <div class="hud-health">
+          <div class="hud-label">HEALTH</div>
+          <div class="health-bar">
+            <div class="health-fill" id="health-fill"></div>
+          </div>
+          <div class="health-text" id="health-text">100</div>
+        </div>
+        
+        <div class="hud-ammo">
+          <div class="hud-label" id="weapon-name">RIFLE</div>
+          <div class="ammo-display">
+            <span class="ammo-current" id="ammo-current">30</span>
+            <span class="ammo-separator">/</span>
+            <span class="ammo-reserve" id="ammo-reserve">90</span>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Ability Indicators (center bottom) -->
+      <div class="ability-indicators">
+        <div class="ability-icon" id="dash-indicator" title="Dash (SHIFT)">⚡</div>
+        <div class="ability-icon" id="jump-indicator" title="Double Jump">🔼</div>
+        <div class="ability-icon" id="sword-indicator" title="Sword (V)">⚔️</div>
+      </div>
+      
+      <!-- Sword Ready Indicator -->
+      <div class="sword-indicator" id="sword-ready">Press V for Sword</div>
+      
+      <!-- Top HUD -->
+      <div class="hud-top">
+        <div class="hud-score">
+          <div class="hud-label">SCORE</div>
+          <div class="score-value" id="score-value">0</div>
+        </div>
+        
+        <div class="hud-wave">
+          <div class="hud-label">WAVE</div>
+          <div class="wave-value" id="wave-value">1</div>
+        </div>
+      </div>
+      
+      <!-- Combo Display (right side) -->
+      <div class="hud-combo" id="combo-display">
+        <div class="combo-multiplier" id="combo-multiplier">x2</div>
+        <div class="combo-text">COMBO!</div>
+        <div class="combo-bar">
+          <div class="combo-fill" id="combo-fill"></div>
+        </div>
+      </div>
+      
+      <!-- Kill Feed (top right) -->
+      <div class="kill-feed" id="kill-feed"></div>
+      
+      <!-- Hit Numbers Container -->
+      <div id="hit-numbers"></div>
+      
+      <!-- Hitmarker -->
+      <div class="hitmarker hidden" id="hitmarker"></div>
+      
+      <!-- Damage Indicator -->
+      <div class="damage-indicator" id="damage-indicator"></div>
+      
+      <!-- Slash Effect -->
+      <div class="slash-effect" id="slash-effect">
+        <div class="slash-trail"></div>
+      </div>
+      
+      <!-- Dash Effect -->
+      <div class="dash-effect" id="dash-effect"></div>
+      
+      <!-- Speed Lines -->
+      <div class="speed-lines" id="speed-lines"></div>
+      
+      <!-- Wallrun Indicators -->
+      <div class="wallrun-indicator left" id="wallrun-left"></div>
+      <div class="wallrun-indicator right" id="wallrun-right"></div>
+    </div>
+
+    <!-- Pause Menu -->
+    <div id="pause-menu" class="menu-screen hidden">
+      <div class="menu-background dark"></div>
+      <div class="menu-content">
+        <h2 class="menu-title">PAUSED</h2>
+        <div class="menu-buttons">
+          <button class="menu-btn primary" id="btn-resume">
+            <span class="btn-icon">▶</span> RESUME
+          </button>
+          <button class="menu-btn" id="btn-pause-settings">
+            <span class="btn-icon">⚙</span> SETTINGS
+          </button>
+          <button class="menu-btn danger" id="btn-quit">
+            <span class="btn-icon">✕</span> QUIT TO MENU
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause Settings Menu -->
+    <div id="pause-settings-menu" class="menu-screen hidden">
+      <div class="menu-background dark"></div>
+      <div class="menu-content">
+        <h2 class="menu-title">SETTINGS</h2>
+        <div class="settings-container">
+          <div class="setting-group">
+            <label class="setting-label">MOUSE SENSITIVITY</label>
+            <div class="setting-control">
+              <input type="range" id="pause-setting-sensitivity" min="0.1" max="3" step="0.1" value="1">
+              <span class="setting-value" id="pause-sensitivity-value">1.0</span>
+            </div>
+          </div>
+          <div class="setting-group">
+            <label class="setting-label">MASTER VOLUME</label>
+            <div class="setting-control">
+              <input type="range" id="pause-setting-volume" min="0" max="1" step="0.1" value="0.7">
+              <span class="setting-value" id="pause-volume-value">70%</span>
+            </div>
+          </div>
+          <div class="setting-group">
+            <label class="setting-label">FIELD OF VIEW</label>
+            <div class="setting-control">
+              <input type="range" id="pause-setting-fov" min="60" max="120" step="5" value="75">
+              <span class="setting-value" id="pause-fov-value">75°</span>
+            </div>
+          </div>
+        </div>
+        <div class="menu-buttons">
+          <button class="menu-btn" id="btn-pause-settings-back">
+            <span class="btn-icon">←</span> BACK
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Screen -->
+    <div id="gameover-screen" class="menu-screen hidden">
+      <div class="menu-background dark"></div>
+      <div class="menu-content">
+        <h2 class="menu-title gameover">GAME OVER!</h2>
+        <div class="gameover-stats">
+          <div class="stat-row">
+            <span class="stat-label">SCORE</span>
+            <span class="stat-value" id="final-score">0</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">WAVE REACHED</span>
+            <span class="stat-value" id="final-wave">1</span>
+          </div>
+          <div class="stat-row highlight">
+            <span class="stat-label">HIGHSCORE</span>
+            <span class="stat-value" id="final-highscore">0</span>
+          </div>
+          <div class="new-highscore hidden" id="new-highscore">★ NEW HIGHSCORE! ★</div>
+        </div>
+        <div class="menu-buttons">
+          <button class="menu-btn primary" id="btn-restart">
+            <span class="btn-icon">↻</span> RESTART
+          </button>
+          <button class="menu-btn" id="btn-gameover-menu">
+            <span class="btn-icon">←</span> MAIN MENU
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Wave Announcement -->
+    <div id="wave-announcement" class="hidden">
+      <div class="wave-text">WAVE <span id="wave-number">1</span></div>
+    </div>
+
+    <!-- Mobile Warning -->
+    <div id="mobile-warning" class="hidden">
+      <div class="warning-content">
+        <h2>⚠️ DESKTOP ONLY</h2>
+        <p>This game requires a keyboard and mouse to play.</p>
+        <p>Please visit on a desktop computer.</p>
+      </div>
+    </div>
+
+    <!-- Click to Start Overlay -->
+    <div id="click-to-start" class="hidden">
+      <div class="click-prompt">
+        <div class="click-icon">🎯</div>
+        <div class="click-text">CLICK TO START</div>
+        <div class="click-subtext">Mouse will be locked for gameplay</div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
